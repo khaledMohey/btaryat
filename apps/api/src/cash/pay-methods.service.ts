@@ -49,30 +49,9 @@ export class PayMethodsService implements OnModuleInit {
   }
 
   async ensure() {
-    let check = await this.prisma.payMethod.findUnique({ where: { code: 'CHECK' } });
-    if (!check) {
-      check = await this.prisma.payMethod.create({
-        data: { code: 'CHECK', name: 'شيك', kind: PayMethodKind.CHECK, sortOrder: 100 },
-      });
-    }
-    const accounts = await this.prisma.cashAccount.findMany();
-    for (const account of accounts) {
-      const linked = await this.prisma.payMethod.findUnique({ where: { cashAccountId: account.id } });
-      if (linked) continue;
-      let code = account.code.trim().toUpperCase();
-      const clash = await this.prisma.payMethod.findUnique({ where: { code } });
-      if (clash) code = `${code}-ACC`;
-      await this.prisma.payMethod.create({
-        data: {
-          code,
-          name: account.name,
-          kind: PayMethodKind.IMMEDIATE,
-          cashAccountId: account.id,
-          sortOrder: account.accountType === 'BANK' ? 20 : 10,
-        },
-      });
-    }
-    await this.remapLegacy(check.id);
+    // لا ننشئ طرق دفع تلقائياً من الخزن/شيك — المستخدم يضيفها يدوياً.
+    const check = await this.prisma.payMethod.findUnique({ where: { code: 'CHECK' } });
+    if (check) await this.remapLegacy(check.id);
   }
 
   private async remapLegacy(checkId: string) {

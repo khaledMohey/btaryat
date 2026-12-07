@@ -47,6 +47,13 @@ class MethodDto {
   @IsOptional() @IsNumber() balance?: number;
 }
 
+class TransferDto {
+  @IsString() fromAccountId!: string;
+  @IsString() toAccountId!: string;
+  @IsNumber() amount!: number;
+  @IsOptional() @IsString() note?: string;
+}
+
 @Controller('cash')
 export class CashController {
   constructor(private service: CashService, private methods: PayMethodsService) {}
@@ -93,6 +100,12 @@ export class CashController {
   @Roles(Role.ADMIN, Role.ACCOUNTANT)
   createTx(@Body() dto: TxDto, @Req() req: { user: { userId: string } }) {
     return this.service.createTransaction({ ...dto, createdById: req.user.userId });
+  }
+
+  @Post('transfer')
+  @Roles(Role.ADMIN, Role.ACCOUNTANT)
+  transfer(@Body() dto: TransferDto, @Req() req: { user: { userId: string } }) {
+    return this.service.transfer({ ...dto, createdById: req.user.userId });
   }
 
   @Get('suppliers/:id/summary')

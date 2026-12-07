@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
-import { IsArray, IsBoolean, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsBoolean, IsNumber, IsOptional, IsString } from 'class-validator';
 import { Role } from '@prisma/client';
 import { SuppliersService } from './suppliers.service';
 import { Roles } from '../common/guards';
@@ -13,6 +13,7 @@ class SupplierDto {
   @IsOptional() @IsString() email?: string;
   @IsOptional() @IsString() address?: string;
   @IsOptional() @IsString() notes?: string;
+  @IsOptional() @IsNumber() openingBalance?: number;
   @IsOptional() @IsArray() @IsString({ each: true }) warehouseIds?: string[];
 }
 
@@ -24,6 +25,7 @@ class UpdateSupplierDto {
   @IsOptional() @IsString() address?: string;
   @IsOptional() @IsString() notes?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @IsNumber() openingBalance?: number;
   @IsOptional() @IsArray() @IsString({ each: true }) warehouseIds?: string[];
 }
 

@@ -64,12 +64,17 @@ export function CashPage() {
   const [suppliers, setSuppliers] = useState<Party[]>([]);
 
   const [txOpen, setTxOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [accOpen, setAccOpen] = useState(false);
+  const [savingTransfer, setSavingTransfer] = useState(false);
 
   const [txForm, setTxForm] = useState({
     accountId: '', direction: 'IN', amount: '' as number | '', description: '',
+  });
+  const [transferForm, setTransferForm] = useState({
+    fromAccountId: '', toAccountId: '', amount: '' as number | '', note: '',
   });
   const [receiptForm, setReceiptForm] = useState({
     customerId: '', methodId: '', amount: '' as number | '', salesInvoiceId: '',
@@ -155,6 +160,29 @@ export function CashPage() {
     load();
   }
 
+  async function saveTransfer() {
+    if (!transferForm.fromAccountId || !transferForm.toAccountId) return;
+    if (transferForm.amount === '' || Number(transferForm.amount) <= 0) return;
+    setSavingTransfer(true);
+    try {
+      await api('/cash/transfer', {
+        method: 'POST',
+        body: JSON.stringify({
+          fromAccountId: transferForm.fromAccountId,
+          toAccountId: transferForm.toAccountId,
+          amount: Number(transferForm.amount),
+          note: transferForm.note || undefined,
+        }),
+      });
+      setTransferOpen(false);
+      setTransferForm({ fromAccountId: '', toAccountId: '', amount: '', note: '' });
+      setTab('movements');
+      await load();
+    } finally {
+      setSavingTransfer(false);
+    }
+  }
+
   async function saveReceipt() {
     await api('/cash/receipts', {
       method: 'POST',
@@ -238,6 +266,7 @@ export function CashPage() {
           <>
             <SearchBox value={search} onChange={setSearch} placeholder="بحث في الخزنة..." />
             <Button variant="secondary" onClick={() => setAccOpen(true)}><Plus size={16} /> طريقة دفع</Button>
+            <Button variant="secondary" onClick={() => setTransferOpen(true)}><ArrowLeftRight size={16} /> تحويل</Button>
             <Button variant="secondary" onClick={() => setReceiptOpen(true)}><ArrowDownLeft size={16} /> تحصيل</Button>
             <Button variant="secondary" onClick={() => setPaymentOpen(true)}><ArrowUpRight size={16} /> سداد</Button>
             <Button onClick={() => setTxOpen(true)}>حركة يدوية</Button>
@@ -536,6 +565,49 @@ export function CashPage() {
           </div>
           <div><Label>ملاحظة</Label><Input value={paymentForm.note} onChange={(e) => setPaymentForm({ ...paymentForm, note: e.target.value })} /></div>
           <Button className="w-full" onClick={savePayment}>تأكيد السداد</Button>
+        </div>
+      </Modal>
+
+      <Modal open={transferOpen} onClose={() => setTransferOpen(false)} title="تحويل بين الخزن / طرق الدفع">
+        <div className="space-y-3">
+          <p className="text-xs text-muted">انقل رصيد من حساب/طريقة دفع إلى تانية (خزنة ↔ بنك أو بين أي حسابين).</p>
+          <div>
+            <Label>من</Label>
+            <Select value={transferForm.fromAccountId} onChange={(e) => setTransferForm({ ...transferForm, fromAccountId: e.target.value })}>
+              <option value="">اختر الحساب</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id} disabled={a.id === transferForm.toAccountId}>
+                  {a.name} — {formatMoney(a.balance)} ({(a.accountType || 'CASH') === 'BANK' ? 'بنك' : 'نقدي'})
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>إلى</Label>
+            <Select value={transferForm.toAccountId} onChange={(e) => setTransferForm({ ...transferForm, toAccountId: e.target.value })}>
+              <option value="">اختر الحساب</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id} disabled={a.id === transferForm.fromAccountId}>
+                  {a.name} — {formatMoney(a.balance)} ({(a.accountType || 'CASH') === 'BANK' ? 'بنك' : 'نقدي'})
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>المبلغ</Label>
+            <NumberInput value={transferForm.amount} onValueChange={(amount) => setTransferForm({ ...transferForm, amount })} />
+          </div>
+          <div>
+            <Label>ملاحظة (اختياري)</Label>
+            <Input value={transferForm.note} onChange={(e) => setTransferForm({ ...transferForm, note: e.target.value })} placeholder="سبب التحويل" />
+          </div>
+          <Button
+            className="w-full"
+            disabled={savingTransfer || !transferForm.fromAccountId || !transferForm.toAccountId || transferForm.amount === '' || Number(transferForm.amount) <= 0}
+            onClick={saveTransfer}
+          >
+            {savingTransfer ? 'جاري التحويل...' : 'تأكيد التحويل'}
+          </Button>
         </div>
       </Modal>
 

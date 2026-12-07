@@ -20,7 +20,7 @@ type ScrapInput = {
   scrapKind?: string;
 };
 
-function scrapFields(data: ScrapInput) {
+function lineScrapFields(data: ScrapInput) {
   const hasScrap = !!data.hasScrap;
   const scrapKg = hasScrap ? Math.max(0, data.scrapKg || 0) : 0;
   const scrapPieces = hasScrap ? Math.max(1, Math.round(data.scrapPieces || 0)) : 0;
@@ -31,6 +31,26 @@ function scrapFields(data: ScrapInput) {
     : 0;
   const scrapKind = hasScrap && data.scrapKind === 'WARRANTY_SWAP' ? 'WARRANTY_SWAP' : 'SCRAP';
   return { hasScrap, scrapKg, scrapPieces, scrapPriceKg, scrapAmount, scrapKind };
+}
+
+/** تجميع خردة البنود على مستوى الفاتورة (للتقارير والإيراد) */
+function scrapFieldsFromLines(lines: ScrapInput[]) {
+  const scraps = lines.map(lineScrapFields).filter((row) => row.hasScrap);
+  if (!scraps.length) {
+    return { hasScrap: false, scrapKg: 0, scrapPieces: 0, scrapPriceKg: 0, scrapAmount: 0, scrapKind: 'SCRAP' };
+  }
+  const scrapKg = Math.round(scraps.reduce((s, row) => s + row.scrapKg, 0) * 100) / 100;
+  const scrapPieces = scraps.reduce((s, row) => s + row.scrapPieces, 0);
+  const scrapAmount = Math.round(scraps.reduce((s, row) => s + row.scrapAmount, 0) * 100) / 100;
+  const scrapPriceKg = scrapKg > 0.0001 ? Math.round((scrapAmount / scrapKg) * 100) / 100 : 0;
+  const scrapKind = scraps.some((row) => row.scrapKind === 'WARRANTY_SWAP') ? 'WARRANTY_SWAP' : 'SCRAP';
+  return { hasScrap: true, scrapKg, scrapPieces, scrapPriceKg, scrapAmount, scrapKind };
+}
+
+/** توافق خلفي: لو لسه بعت خردة على مستوى الفاتورة بدون بنود */
+function scrapFields(data: ScrapInput & { lines?: ScrapInput[] }) {
+  if (data.lines?.some((line) => line.hasScrap)) return scrapFieldsFromLines(data.lines);
+  return lineScrapFields(data);
 }
 
 @Injectable()
@@ -130,7 +150,7 @@ export class SalesService {
     scrapPieces?: number;
     scrapPriceKg?: number;
     scrapAmount?: number;
-    lines: { productId: string; quantity: number; unitPrice: number; discount?: number }[];
+    lines: (ScrapInput & { productId: string; quantity: number; unitPrice: number; discount?: number })[];
   }) {
     if (!data.lines?.length) throw new BadRequestException('أضف بنوداً للفاتورة');
     const claim = await claimRequest(this.prisma, { key: data.idempotencyKey, scope: 'sales', userId: data.createdById });
@@ -167,7 +187,7 @@ export class SalesService {
     scrapPieces?: number;
     scrapPriceKg?: number;
     scrapAmount?: number;
-    lines: { productId: string; quantity: number; unitPrice: number; discount?: number }[];
+    lines: (ScrapInput & { productId: string; quantity: number; unitPrice: number; discount?: number })[];
   }) {
     await assertPeriodsOpen(this.prisma, data.invoiceDate || new Date());
     if (data.shiftId) await this.assertOpenShift(data.shiftId);
@@ -177,13 +197,19 @@ export class SalesService {
       where: { id: { in: data.lines.map((l) => l.productId) } },
     });
     const costOf = (productId: string) => products.find((p) => p.id === productId)?.costPrice || 0;
-    const lines = data.lines.map((l) => ({
-      ...l,
-      discount: l.discount || 0,
-      total: lineAmount(l.quantity, l.unitPrice, l.discount),
-      unitCost: costOf(l.productId),
-    }));
-    const scrap = scrapFields(data);
+    const lines = data.lines.map((l) => {
+      const scrap = lineScrapFields(l);
+      return {
+        productId: l.productId,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        discount: l.discount || 0,
+        total: lineAmount(l.quantity, l.unitPrice, l.discount),
+        unitCost: costOf(l.productId),
+        ...scrap,
+      };
+    });
+    const scrap = scrapFields({ ...data, lines });
     const subtotal = sumLineTotals(lines);
     const discount = data.discount || 0;
     const taxRate = data.taxRate ?? 0;
@@ -396,7 +422,7 @@ export class SalesService {
     scrapPieces?: number;
     scrapPriceKg?: number;
     scrapAmount?: number;
-    lines: { id?: string; productId: string; quantity: number; unitPrice: number; discount?: number }[];
+    lines: (ScrapInput & { id?: string; productId: string; quantity: number; unitPrice: number; discount?: number })[];
   }) {
     const inv = await this.prisma.salesInvoice.findUnique({
       where: { id },
@@ -412,16 +438,20 @@ export class SalesService {
       where: { id: { in: data.lines.map((l) => l.productId) } },
     });
     const costOf = (productId: string) => products.find((p) => p.id === productId)?.costPrice || 0;
-    const lines = data.lines.map((l) => ({
-      id: l.id,
-      productId: l.productId,
-      quantity: l.quantity,
-      unitPrice: l.unitPrice,
-      unitCost: costOf(l.productId),
-      discount: l.discount || 0,
-      total: l.quantity * l.unitPrice - (l.discount || 0),
-    }));
-    const scrap = scrapFields(data);
+    const lines = data.lines.map((l) => {
+      const scrap = lineScrapFields(l);
+      return {
+        id: l.id,
+        productId: l.productId,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        unitCost: costOf(l.productId),
+        discount: l.discount || 0,
+        total: l.quantity * l.unitPrice - (l.discount || 0),
+        ...scrap,
+      };
+    });
+    const scrap = scrapFields({ ...data, lines });
     const subtotal = lines.reduce((s, l) => s + l.total, 0);
     const discount = data.discount || 0;
     const taxRate = data.taxRate ?? inv.taxRate ?? 0;
@@ -532,7 +562,9 @@ export class SalesService {
       receipts: { id: string; number: string; amount: number; cashAccountId: string | null; paymentMethod: string; referenceNo: string | null }[];
     },
     data: { customerId: string; warehouseId: string; invoiceDate?: string; notes?: string; shiftId?: string | null },
-    lines: { id?: string; productId: string; quantity: number; unitPrice: number; unitCost: number; discount: number; total: number }[],
+    lines: (ReturnType<typeof lineScrapFields> & {
+      id?: string; productId: string; quantity: number; unitPrice: number; unitCost: number; discount: number; total: number;
+    })[],
     parts: TenderInput[],
     subtotal: number,
     discount: number,

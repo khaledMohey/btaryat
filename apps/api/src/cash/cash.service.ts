@@ -99,6 +99,69 @@ export class CashService {
     });
   }
 
+  async transfer(data: {
+    fromAccountId: string;
+    toAccountId: string;
+    amount: number;
+    note?: string;
+    createdById?: string;
+  }) {
+    const amount = Math.round((data.amount || 0) * 100) / 100;
+    if (amount <= 0) throw new BadRequestException('المبلغ يجب أن يكون أكبر من صفر');
+    if (data.fromAccountId === data.toAccountId) {
+      throw new BadRequestException('اختر حسابين مختلفين للتحويل');
+    }
+    await assertPeriodsOpen(this.prisma, new Date());
+    return this.prisma.$transaction(async (tx) => {
+      const from = await tx.cashAccount.findUnique({ where: { id: data.fromAccountId } });
+      const to = await tx.cashAccount.findUnique({ where: { id: data.toAccountId } });
+      if (!from || !to) throw new NotFoundException('حساب الخزنة غير موجود');
+      if (from.balance < amount) throw new BadRequestException('رصيد الحساب المحوَّل منه غير كافٍ');
+
+      const fromMethod = await tx.payMethod.findUnique({ where: { cashAccountId: from.id } });
+      const toMethod = await tx.payMethod.findUnique({ where: { cashAccountId: to.id } });
+      const note = (data.note || '').trim();
+      const ref = `TR-${Date.now().toString(36).toUpperCase()}`;
+
+      await tx.cashAccount.update({ where: { id: from.id }, data: { balance: { decrement: amount } } });
+      await tx.cashAccount.update({ where: { id: to.id }, data: { balance: { increment: amount } } });
+
+      const outTx = await tx.cashTransaction.create({
+        data: {
+          accountId: from.id,
+          direction: CashDirection.OUT,
+          amount,
+          description: note || `تحويل إلى ${to.name}`,
+          paymentMethod: fromMethod?.id || '',
+          reference: ref,
+          createdById: data.createdById,
+        },
+        include: { account: true },
+      });
+      const inTx = await tx.cashTransaction.create({
+        data: {
+          accountId: to.id,
+          direction: CashDirection.IN,
+          amount,
+          description: note || `تحويل من ${from.name}`,
+          paymentMethod: toMethod?.id || '',
+          reference: ref,
+          createdById: data.createdById,
+        },
+        include: { account: true },
+      });
+
+      return {
+        reference: ref,
+        amount,
+        from: { id: from.id, name: from.name, balance: Math.round((from.balance - amount) * 100) / 100 },
+        to: { id: to.id, name: to.name, balance: Math.round((to.balance + amount) * 100) / 100 },
+        out: outTx,
+        in: inTx,
+      };
+    });
+  }
+
   async supplierSummary(supplierId: string) {
     const supplier = await this.prisma.supplier.findUnique({ where: { id: supplierId } });
     if (!supplier) throw new NotFoundException('المورد غير موجود');

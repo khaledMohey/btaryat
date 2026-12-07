@@ -10,7 +10,7 @@ import { FilterOption, IconAction, ListBar } from '../components/ListBar';
 import { WarehouseMultiSelect } from '../components/WarehouseMultiSelect';
 import { LedgerDetailModal } from '../components/LedgerDetailModal';
 import {
-  Badge, Button, Card, Empty, Field, Input, Label, Modal, PageHeader, Pager, PrintHeader, StatCard, StatGrid, Table, Td, Th,
+  Badge, Button, Card, Empty, Field, Input, Label, Modal, NumberInput, PageHeader, Pager, PrintHeader, StatCard, StatGrid, Table, Td, Th,
 } from '../components/ui';
 
 type Supplier = {
@@ -19,6 +19,7 @@ type Supplier = {
   name: string;
   phone?: string | null;
   address?: string | null;
+  openingBalance?: number;
   balance: number;
   isActive?: boolean;
   warehouses?: { warehouseId: string; warehouse?: { id: string; name: string } }[];
@@ -37,9 +38,25 @@ type StatementRow = {
   id?: string;
 };
 
-type SupplierForm = { code: string; name: string; phone: string; address: string; isActive: boolean; warehouseIds: string[] };
+type SupplierForm = {
+  code: string;
+  name: string;
+  phone: string;
+  address: string;
+  openingBalance: number | '';
+  isActive: boolean;
+  warehouseIds: string[];
+};
 
-const emptySupplier: SupplierForm = { code: '', name: '', phone: '', address: '', isActive: true, warehouseIds: [] };
+const emptySupplier: SupplierForm = {
+  code: '',
+  name: '',
+  phone: '',
+  address: '',
+  openingBalance: '',
+  isActive: true,
+  warehouseIds: [],
+};
 const SUPPLIER_VIEW = 'm5azen.suppliersView';
 
 export function SuppliersPage() {
@@ -132,6 +149,7 @@ export function SuppliersPage() {
       name: row.name,
       phone: row.phone || '',
       address: row.address || '',
+      openingBalance: row.openingBalance || '',
       isActive: row.isActive !== false,
       warehouseIds: (row.warehouses || []).map((link) => link.warehouseId),
     });
@@ -147,6 +165,7 @@ export function SuppliersPage() {
         name: form.name.trim(),
         phone: form.phone.trim(),
         address: form.address.trim(),
+        openingBalance: form.openingBalance === '' ? 0 : Number(form.openingBalance) || 0,
         warehouseIds: form.warehouseIds,
         ...(editingId ? { isActive: form.isActive } : {}),
       };
@@ -312,6 +331,10 @@ export function SuppliersPage() {
           <Field label="العنوان" icon={<MapPin size={16} />}>
             <Input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} />
           </Field>
+          <Field label="رصيد افتتاحي (ديون عليك للمورد)" icon={<Wallet size={16} />}>
+            <NumberInput value={form.openingBalance} onValueChange={(openingBalance) => setForm({ ...form, openingBalance })} />
+          </Field>
+          <p className="text-xs text-muted">المبلغ اللي عليك للمورد قبل بداية التسجيل في النظام. هيبان في كشف الحساب كرصيد افتتاحي.</p>
           <div>
             <Label>
               <span className="inline-flex items-center gap-1.5"><Warehouse size={15} className="text-slate-400" /> المخازن</span>

@@ -30,7 +30,36 @@ type Product = {
 type StockRow = { productId: string; quantity: number; product: Product };
 const WALK_IN_NAME = 'عميل سريع';
 type Account = { id: string; name: string };
-type Line = { id?: string; productId: string; quantity: number | ''; unitPrice: number | ''; discount: number | '' };
+type Line = {
+  id?: string;
+  productId: string;
+  quantity: number | '';
+  unitPrice: number | '';
+  discount: number | '';
+  hasScrap?: boolean;
+  scrapKind?: 'SCRAP' | 'WARRANTY_SWAP';
+  scrapKg?: number | '';
+  scrapPieces?: number | '';
+  scrapPriceKg?: number | '';
+  scrapAmount?: number | '';
+};
+
+type InvoiceLine = {
+  id: string;
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+  unitCost?: number;
+  discount?: number;
+  total: number;
+  hasScrap?: boolean;
+  scrapKg?: number;
+  scrapPieces?: number;
+  scrapPriceKg?: number;
+  scrapAmount?: number;
+  scrapKind?: string;
+  product: { name: string; sku: string };
+};
 
 type Invoice = {
   id: string;
@@ -52,7 +81,7 @@ type Invoice = {
   scrapKind?: string;
   customer: { id: string; name: string };
   warehouse: { id: string; name: string };
-  lines: { id: string; productId: string; quantity: number; unitPrice: number; unitCost?: number; discount?: number; total: number; product: { name: string; sku: string } }[];
+  lines: InvoiceLine[];
   receipts?: { id: string; number: string; amount: number; paymentMethod: string; receivedAt: string; note?: string | null }[];
 };
 
@@ -71,7 +100,18 @@ function invoiceProfit(inv: Invoice) {
   return { revenue, cost, profit: Math.round((revenue - cost) * 100) / 100 };
 }
 
-const emptyLine = (): Line => ({ productId: '', quantity: '', unitPrice: '', discount: '' });
+const emptyLine = (): Line => ({
+  productId: '',
+  quantity: '',
+  unitPrice: '',
+  discount: '',
+  hasScrap: false,
+  scrapKind: 'SCRAP',
+  scrapKg: '',
+  scrapPieces: '',
+  scrapPriceKg: '',
+  scrapAmount: '',
+});
 const emptyPart = (): TenderPart => ({ methodId: '', amount: '' });
 
 function CustomerPicker({
@@ -107,6 +147,9 @@ function CustomerPicker({
   );
 }
 const num = (v: number | '') => (v === '' ? 0 : v);
+function lineScrapAmount(line: Line) {
+  return line.hasScrap ? Math.max(0, num(line.scrapAmount)) : 0;
+}
 const SALE_VIEW = 'm5azen.salesView';
 type SaleFilter = 'all' | 'DRAFT' | 'CONFIRMED' | 'PARTIAL' | 'PAID' | 'CANCELLED' | 'due';
 const SALE_FILTERS: { id: SaleFilter; label: string }[] = [
@@ -177,12 +220,6 @@ export function SalesPage() {
     payments: [emptyPart()] as TenderPart[],
     notes: '',
     confirm: true,
-    hasScrap: false,
-    scrapKind: 'SCRAP' as 'SCRAP' | 'WARRANTY_SWAP',
-    scrapKg: '' as number | '',
-    scrapPieces: '' as number | '',
-    scrapPriceKg: '' as number | '',
-    scrapAmount: '' as number | '',
   });
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [posOpen, setPosOpen] = useState(false);
@@ -403,7 +440,7 @@ export function SalesPage() {
 
   const linesTotal = lines.reduce((s, l) => s + num(l.quantity) * num(l.unitPrice) - num(l.discount), 0);
   const taxAmount = Math.round((linesTotal - num(form.discount)) * num(form.tax) * 100) / 10000;
-  const scrapAmount = form.hasScrap ? Math.max(0, num(form.scrapAmount)) : 0;
+  const scrapAmount = lines.reduce((s, l) => s + lineScrapAmount(l), 0);
   // المطلوب من العميل فلوس — الخردة بتتسلّم عيني وبتدخل في الإيراد والربح بس
   const grand = linesTotal - num(form.discount) + taxAmount;
   const costKnown = canSeeCost && lines.some((l, i) => l.productId && costPreview[i]?.unitCost !== undefined);
@@ -415,16 +452,19 @@ export function SalesPage() {
   const filledLines = lines.filter((l) => l.productId);
   const badLine = (l: Line) => !!l.productId && !(num(l.quantity) > 0);
   const overStock = lines.some((l) => l.productId && num(l.quantity) > availableQty(l.productId, form.warehouseId) + 0.0001);
-  const showScrapSection = !!form.warehouseId && form.customerName.trim().length >= 2;
+  const badScrapLine = (l: Line) => !!l.hasScrap && (
+    !(num(l.scrapPieces) >= 1)
+    || (l.scrapKind !== 'WARRANTY_SWAP' && !(num(l.scrapKg) > 0))
+    || (l.scrapKind !== 'WARRANTY_SWAP' && !(num(l.scrapAmount) > 0))
+  );
   const formErrors = [
     form.customerName.trim().length < 2 && 'اكتب اسم العميل',
     !form.warehouseId && 'اختر المخزن',
     !filledLines.length && 'أضف صنفًا واحدًا على الأقل',
     lines.some(badLine) && 'كل بند لازم يكون له كمية أكبر من صفر',
     overStock && 'الكمية أكبر من المتاح في المخزن',
-    form.hasScrap && !(num(form.scrapPieces) >= 1) && 'أدخل عدد البطاريات القديمة',
-    form.hasScrap && form.scrapKind === 'SCRAP' && !(num(form.scrapKg) > 0) && 'أدخل وزن الخردة بالكيلو',
-    form.hasScrap && form.scrapKind === 'SCRAP' && !(num(form.scrapAmount) > 0) && 'أدخل قيمة الخردة',
+    lines.some((l) => l.hasScrap && !l.productId) && 'فعّل البطارية القديمة على بند فيه صنف',
+    lines.some(badScrapLine) && 'أكمل بيانات البطارية القديمة لكل بند مفعّل (عدد / وزن / قيمة)',
     paidNow > grand + 0.009 && 'المدفوع أكبر من إجمالي الفاتورة',
     form.confirm && form.payments.some((part) => num(part.amount) > 0 && !part.methodId) && 'اختر طريقة الدفع لكل جزء',
   ].filter(Boolean) as string[];
@@ -506,18 +546,18 @@ export function SalesPage() {
       notes: form.notes || undefined,
       confirm: form.confirm,
       shiftId: useShift && shift ? shift.id : undefined,
-      hasScrap: form.hasScrap,
-      scrapKind: form.hasScrap ? form.scrapKind : 'SCRAP',
-      scrapKg: form.hasScrap ? num(form.scrapKg) : 0,
-      scrapPieces: form.hasScrap ? num(form.scrapPieces) : 0,
-      scrapPriceKg: form.hasScrap ? num(form.scrapPriceKg) : 0,
-      scrapAmount: form.hasScrap ? num(form.scrapAmount) : 0,
       lines: lines.filter((l) => l.productId).map((l) => ({
         id: l.id,
         productId: l.productId,
         quantity: num(l.quantity),
         unitPrice: num(l.unitPrice),
         discount: num(l.discount),
+        hasScrap: !!l.hasScrap,
+        scrapKind: l.hasScrap ? (l.scrapKind || 'SCRAP') : 'SCRAP',
+        scrapKg: l.hasScrap ? num(l.scrapKg) : 0,
+        scrapPieces: l.hasScrap ? num(l.scrapPieces) : 0,
+        scrapPriceKg: l.hasScrap ? num(l.scrapPriceKg) : 0,
+        scrapAmount: l.hasScrap ? num(l.scrapAmount) : 0,
       })),
     };
       if (!editingId && !requestKey.current) requestKey.current = crypto.randomUUID();
@@ -533,7 +573,6 @@ export function SalesPage() {
       setTriedSave(false);
       setForm({
         customerName: WALK_IN_NAME, warehouseId: '', discount: '', tax: '', payments: [emptyPart()], notes: '', confirm: true,
-        hasScrap: false, scrapKind: 'SCRAP', scrapKg: '', scrapPieces: '', scrapPriceKg: '', scrapAmount: '',
       });
       setLines([emptyLine()]);
       setEditCredit(null);
@@ -587,20 +626,26 @@ export function SalesPage() {
         : [emptyPart()],
       notes: inv.notes || '',
       confirm: true,
-      hasScrap: !!inv.hasScrap,
-      scrapKind: inv.scrapKind === 'WARRANTY_SWAP' ? 'WARRANTY_SWAP' : 'SCRAP',
-      scrapKg: inv.hasScrap ? (inv.scrapKg || '') : '',
-      scrapPieces: inv.hasScrap ? (inv.scrapPieces || '') : '',
-      scrapPriceKg: inv.hasScrap ? (inv.scrapPriceKg || '') : '',
-      scrapAmount: inv.hasScrap ? (inv.scrapAmount || '') : '',
     });
-    setLines(inv.lines.map((l) => ({
-      id: l.id,
-      productId: l.productId,
-      quantity: l.quantity,
-      unitPrice: l.unitPrice,
-      discount: l.discount || '',
-    })));
+    const lineHasScrap = inv.lines.some((l) => l.hasScrap);
+    setLines(inv.lines.map((l, index) => {
+      // توافق فواتير قديمة: لو الخردة كانت مجمّعة على الفاتورة نربطها بأول بند
+      const legacy = !lineHasScrap && !!inv.hasScrap && index === 0;
+      const hasScrap = !!l.hasScrap || legacy;
+      return {
+        id: l.id,
+        productId: l.productId,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        discount: l.discount || '',
+        hasScrap,
+        scrapKind: (l.scrapKind || inv.scrapKind) === 'WARRANTY_SWAP' ? 'WARRANTY_SWAP' as const : 'SCRAP' as const,
+        scrapKg: hasScrap ? (l.hasScrap ? (l.scrapKg || '') : (inv.scrapKg || '')) : '',
+        scrapPieces: hasScrap ? (l.hasScrap ? (l.scrapPieces || '') : (inv.scrapPieces || '')) : '',
+        scrapPriceKg: hasScrap ? (l.hasScrap ? (l.scrapPriceKg || '') : (inv.scrapPriceKg || '')) : '',
+        scrapAmount: hasScrap ? (l.hasScrap ? (l.scrapAmount || '') : (inv.scrapAmount || '')) : '',
+      };
+    }));
     setView(null);
     setOpen(true);
   }
@@ -734,12 +779,6 @@ export function SalesPage() {
       payments: [emptyPart()],
       notes: '',
       confirm: true,
-      hasScrap: false,
-      scrapKind: 'SCRAP',
-      scrapKg: '',
-      scrapPieces: '',
-      scrapPriceKg: '',
-      scrapAmount: '',
     });
     setLines([emptyLine()]);
     setOpen(true);
@@ -990,11 +1029,11 @@ export function SalesPage() {
                 <DueAmount date={formDueDate} remaining={remaining} />
               </div>
             </div>
-            {(costKnown || (form.hasScrap && scrapAmount > 0)) && (
+            {(costKnown || scrapAmount > 0) && (
               <div className="space-y-1.5 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm">
                 <div className="flex justify-between"><span>البنود بعد الخصم</span><b>{formatMoney(linesTotal - num(form.discount))}</b></div>
-                {form.hasScrap && scrapAmount > 0 && (
-                  <div className="flex justify-between"><span>+ خردة مستلمة من العميل</span><b>{formatMoney(scrapAmount)}</b></div>
+                {scrapAmount > 0 && (
+                  <div className="flex justify-between"><span>+ خردة مستلمة من البنود</span><b>{formatMoney(scrapAmount)}</b></div>
                 )}
                 <div className="flex justify-between border-t border-emerald-200 pt-1.5"><span>إيراد الفاتورة</span><b>{formatMoney(formRevenue)}</b></div>
                 {costKnown && <div className="flex justify-between"><span>− تكلفة البضاعة (FIFO)</span><b>{formatMoney(formCost)}</b></div>}
@@ -1042,84 +1081,7 @@ export function SalesPage() {
               {selectedCustomer?.priceList === 'WHOLESALE' && <p className="mt-1 text-xs font-semibold text-brand-700">عميل جملة: الأسعار من قائمة الجملة</p>}
             </div>
           </div>
-          {showScrapSection && (
-            <label className="mt-4 flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800">
-              <input
-                type="checkbox"
-                checked={form.hasScrap}
-                onChange={(e) => setForm({
-                  ...form,
-                  hasScrap: e.target.checked,
-                  ...(e.target.checked
-                    ? { scrapPieces: form.scrapPieces || 1 }
-                    : { scrapKg: '', scrapPieces: '', scrapPriceKg: '', scrapAmount: '', scrapKind: 'SCRAP' as const }),
-                })}
-              />
-              العميل هيسلّم بطارية قديمة؟ (خردة أو ضمان)
-            </label>
-          )}
         </EditorSection>
-
-        {showScrapSection && form.hasScrap && (
-          <EditorSection title="بطارية قديمة من العميل">
-            <div className="mb-3 flex rounded-xl bg-slate-100 p-1">
-              {([['SCRAP', 'خردة (العميل باعها)'], ['WARRANTY_SWAP', 'ضمان — العميل دفع فرق وخد جديدة']] as const).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setForm({ ...form, scrapKind: key })}
-                  className={`h-9 flex-1 rounded-lg px-3 text-xs font-bold transition ${form.scrapKind === key ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="mb-3 text-xs text-muted">
-              البطارية بتبقى ملك المحل وبتظهر في "فرز البطاريات القديمة" عشان تقرر: خردة، مستعمل، سيرفس، ولا مرتجع ضمان للمورد.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-4">
-              <div>
-                <Label>عدد البطاريات</Label>
-                <NumberInput value={form.scrapPieces} onValueChange={(v) => setForm({ ...form, scrapPieces: v })} />
-              </div>
-              <div>
-                <Label>الوزن (كيلو){form.scrapKind === 'WARRANTY_SWAP' ? ' — اختياري' : ''}</Label>
-                <NumberInput
-                  value={form.scrapKg}
-                  onValueChange={(v) => {
-                    const nextKg = v;
-                    const computed = Math.round(num(nextKg) * num(form.scrapPriceKg) * 100) / 100;
-                    setForm({
-                      ...form,
-                      scrapKg: nextKg,
-                      scrapAmount: num(form.scrapPriceKg) > 0 ? (computed || '') : form.scrapAmount,
-                    });
-                  }}
-                />
-              </div>
-              <div>
-                <Label>سعر الكيلو</Label>
-                <NumberInput
-                  value={form.scrapPriceKg}
-                  onValueChange={(v) => {
-                    const nextPrice = v;
-                    const computed = Math.round(num(form.scrapKg) * num(nextPrice) * 100) / 100;
-                    setForm({
-                      ...form,
-                      scrapPriceKg: nextPrice,
-                      scrapAmount: num(form.scrapKg) > 0 ? (computed || '') : form.scrapAmount,
-                    });
-                  }}
-                />
-              </div>
-              <div>
-                <Label>قيمة الخردة</Label>
-                <NumberInput value={form.scrapAmount} onValueChange={(v) => setForm({ ...form, scrapAmount: v })} />
-                <p className="mt-1 text-xs text-muted">تتحسب من الوزن × السعر، وتقدر تعدّلها يدوي. بتدخل في الإيراد والربح ومش على المطلوب من العميل</p>
-              </div>
-            </div>
-          </EditorSection>
-        )}
 
         <EditorSection title={`بنود الفاتورة (${filledLines.length})`} action={<AddLineButton onClick={() => setLines((prev) => [...prev, emptyLine()])} />}>
           <div className="space-y-2">
@@ -1128,7 +1090,7 @@ export function SalesPage() {
                 key={i}
                 index={i}
                 total={Math.max(0, num(l.quantity) * num(l.unitPrice) - num(l.discount))}
-                invalid={triedSave && badLine(l)}
+                invalid={triedSave && (badLine(l) || badScrapLine(l))}
                 canRemove={lines.length > 1}
                 onRemove={() => setLines((prev) => prev.filter((_, idx) => idx !== i))}
               >
@@ -1170,10 +1132,80 @@ export function SalesPage() {
                     <NumberInput value={l.discount} onValueChange={(v) => updateLine(i, { discount: v })} />
                   </div>
                 </div>
+
+                <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={!!l.hasScrap}
+                    onChange={(e) => updateLine(i, {
+                      hasScrap: e.target.checked,
+                      ...(e.target.checked
+                        ? { scrapPieces: l.scrapPieces || 1, scrapKind: l.scrapKind || 'SCRAP' }
+                        : { scrapKg: '', scrapPieces: '', scrapPriceKg: '', scrapAmount: '', scrapKind: 'SCRAP' as const }),
+                    })}
+                  />
+                  العميل هيسلّم بطارية قديمة مع البند ده؟
+                </label>
+
+                {l.hasScrap && (
+                  <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                    <div className="mb-2 flex rounded-xl bg-white/80 p-1">
+                      {([['SCRAP', 'خردة'], ['WARRANTY_SWAP', 'ضمان / فرق']] as const).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => updateLine(i, { scrapKind: key })}
+                          className={`h-8 flex-1 rounded-lg px-2 text-xs font-bold transition ${(l.scrapKind || 'SCRAP') === key ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-4">
+                      <div>
+                        <Label>عدد البطاريات</Label>
+                        <NumberInput value={l.scrapPieces ?? ''} onValueChange={(v) => updateLine(i, { scrapPieces: v })} />
+                      </div>
+                      <div>
+                        <Label>الوزن (كيلو){(l.scrapKind || 'SCRAP') === 'WARRANTY_SWAP' ? ' — اختياري' : ''}</Label>
+                        <NumberInput
+                          value={l.scrapKg ?? ''}
+                          onValueChange={(v) => {
+                            const computed = Math.round(num(v) * num(l.scrapPriceKg) * 100) / 100;
+                            updateLine(i, {
+                              scrapKg: v,
+                              scrapAmount: num(l.scrapPriceKg) > 0 ? (computed || '') : l.scrapAmount,
+                            });
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <Label>سعر الكيلو</Label>
+                        <NumberInput
+                          value={l.scrapPriceKg ?? ''}
+                          onValueChange={(v) => {
+                            const computed = Math.round(num(l.scrapKg) * num(v) * 100) / 100;
+                            updateLine(i, {
+                              scrapPriceKg: v,
+                              scrapAmount: num(l.scrapKg) > 0 ? (computed || '') : l.scrapAmount,
+                            });
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <Label>قيمة الخردة</Label>
+                        <NumberInput value={l.scrapAmount ?? ''} onValueChange={(v) => updateLine(i, { scrapAmount: v })} />
+                      </div>
+                    </div>
+                    <p className="mt-2 text-xs text-muted">قيمة البند دي بتدخل في إيراد وربح الفاتورة، ومش بتزيد المطلوب من العميل.</p>
+                  </div>
+                )}
+
                 {canSeeCost && l.productId && num(l.quantity) > 0 && costPreview[i]?.unitCost !== undefined && (() => {
                   const cp = costPreview[i];
                   const lineTotal = num(l.quantity) * num(l.unitPrice) - num(l.discount);
-                  const lineProfit = Math.round((lineTotal - (cp.totalCost || 0)) * 100) / 100;
+                  const lineScrap = lineScrapAmount(l);
+                  const lineProfit = Math.round((lineTotal + lineScrap - (cp.totalCost || 0)) * 100) / 100;
                   const belowCost = num(l.unitPrice) > 0 && num(l.unitPrice) < (cp.unitCost || 0);
                   return (
                     <div className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
@@ -1181,6 +1213,7 @@ export function SalesPage() {
                         <span>
                           البطارية واقفة عليك بـ <b className="text-sm">{formatMoney(cp.unitCost || 0)}</b>
                           {' · '}تكلفة البند <b>{formatMoney(cp.totalCost || 0)}</b>
+                          {lineScrap > 0 && <> · خردة <b>{formatMoney(lineScrap)}</b></>}
                         </span>
                         {canSeeProfit && (
                           <span className={`font-extrabold ${lineProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
@@ -1199,7 +1232,7 @@ export function SalesPage() {
                       </div>
                       {belowCost && (
                         <div className="mt-1 text-amber-700">
-                          سعر البيع أقل من التكلفة{form.hasScrap && scrapAmount > 0 ? ' — الخردة المستلمة بتعوّض الفرق في ربح الفاتورة' : ''}
+                          سعر البيع أقل من التكلفة{lineScrap > 0 ? ' — خردة البند بتعوّض جزء من الفرق' : ''}
                         </div>
                       )}
                     </div>
@@ -1356,13 +1389,24 @@ export function SalesPage() {
               <tbody>
                 {view.lines.map((l, i) => (
                   <tr key={i}>
-                    <Td>{l.product.name}</Td>
+                    <Td>
+                      {l.product.name}
+                      {l.hasScrap && (
+                        <div className="mt-1 text-xs text-amber-800">
+                          بطارية قديمة مع البند
+                          {(l.scrapPieces || 0) > 0 ? ` · ${l.scrapPieces} قطعة` : ''}
+                          {(l.scrapKg || 0) > 0 ? ` · ${l.scrapKg} كيلو` : ''}
+                          {(l.scrapAmount || 0) > 0 ? ` · ${formatMoney(l.scrapAmount || 0)}` : ''}
+                          {l.scrapKind === 'WARRANTY_SWAP' ? ' · ضمان' : ''}
+                        </div>
+                      )}
+                    </Td>
                     <Td>{l.quantity}</Td>
                     <Td>{formatMoney(l.unitPrice)}</Td>
                     <Td>{formatMoney(l.total)}</Td>
                   </tr>
                 ))}
-                {view.hasScrap && (view.scrapAmount || 0) > 0 && (
+                {!view.lines.some((l) => l.hasScrap) && view.hasScrap && (view.scrapAmount || 0) > 0 && (
                   <tr>
                     <Td>
                       بطارية خردة مستلمة من العميل

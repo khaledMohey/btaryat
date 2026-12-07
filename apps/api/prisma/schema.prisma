@@ -271,17 +271,19 @@ model StockTransferLine {
 }
 
 model Supplier {
-  id        String   @id @default(cuid())
-  code      String   @unique
-  name      String
-  phone     String?
-  email     String?
-  address   String?
-  balance   Float    @default(0)
-  notes     String?
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String   @id @default(cuid())
+  code           String   @unique
+  name           String
+  phone          String?
+  email          String?
+  address        String?
+  /// ديون قديمة عليك للمورد قبل ما تبدأ تسجّل فواتير في النظام
+  openingBalance Float    @default(0)
+  balance        Float    @default(0)
+  notes          String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   purchaseInvoices PurchaseInvoice[]
   purchaseReturns  PurchaseReturn[]
@@ -436,14 +438,22 @@ model SalesInvoice {
 }
 
 model SalesInvoiceLine {
-  id        String @id @default(cuid())
-  invoiceId String
-  productId String
-  quantity  Float
-  unitPrice Float
-  unitCost  Float  @default(0)
-  discount  Float  @default(0)
-  total     Float
+  id           String  @id @default(cuid())
+  invoiceId    String
+  productId    String
+  quantity     Float
+  unitPrice    Float
+  unitCost     Float   @default(0)
+  discount     Float   @default(0)
+  total        Float
+  /// بطارية قديمة مستلمة مع هذا البند تحديدًا
+  hasScrap     Boolean @default(false)
+  scrapKg      Float   @default(0)
+  scrapPieces  Float   @default(0)
+  scrapPriceKg Float   @default(0)
+  scrapAmount  Float   @default(0)
+  /// SCRAP · WARRANTY_SWAP
+  scrapKind    String  @default("SCRAP")
 
   invoice SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   product Product      @relation(fields: [productId], references: [id])

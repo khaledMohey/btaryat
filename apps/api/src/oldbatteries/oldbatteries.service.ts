@@ -659,39 +659,83 @@ export async function syncSalesReturnOldBatteries(
 }
 
 /**
- * بطاريات الخردة اللي العميل سلّمها مع فاتورة البيع → بطاريات قديمة ملك المحل مستنية الفرز.
- * القيمة = قيمة الخردة ÷ عدد القطع. البطاريات اللي اتفرزت بالفعل مبتتمسحش.
+ * بطاريات الخردة اللي العميل سلّمها مع بنود فاتورة البيع → بطاريات قديمة ملك المحل مستنية الفرز.
+ * كل بند بيسجّل قطعه بقيمته وصنفه. البطاريات اللي اتفرزت بالفعل مبتتمسحش.
  */
 export async function syncSaleOldBatteries(prisma: PrismaService, sequence: SequenceService, invoiceId: string) {
   try {
     const inv = await prisma.salesInvoice.findUnique({
       where: { id: invoiceId },
-      include: { customer: { select: { id: true, name: true, phone: true } }, oldBatteries: true },
+      include: {
+        customer: { select: { id: true, name: true, phone: true } },
+        lines: true,
+        oldBatteries: true,
+      },
     });
     if (!inv) return;
-    const live = inv.status !== InvoiceStatus.DRAFT && inv.status !== InvoiceStatus.CANCELLED && inv.hasScrap;
-    const desired = live ? Math.max(1, Math.round(inv.scrapPieces || 0)) : 0;
-    const each = desired ? round2((inv.scrapAmount || 0) / desired) : 0;
-    const source = inv.scrapKind === 'WARRANTY_SWAP' ? 'WARRANTY_SWAP' : 'SALE_SCRAP';
+    const live = inv.status !== InvoiceStatus.DRAFT && inv.status !== InvoiceStatus.CANCELLED;
+
+    type Slot = { productId: string | null; intakeValue: number; weightKg: number | null; source: string };
+    const slots: Slot[] = [];
+    if (live) {
+      const lineScraps = inv.lines.filter((line) => line.hasScrap);
+      if (lineScraps.length) {
+        for (const line of lineScraps) {
+          const pieces = Math.max(1, Math.round(line.scrapPieces || 0));
+          const each = round2((line.scrapAmount || 0) / pieces);
+          const weightEach = line.scrapKg > 0 ? round2(line.scrapKg / pieces) : null;
+          const source = line.scrapKind === 'WARRANTY_SWAP' ? 'WARRANTY_SWAP' : 'SALE_SCRAP';
+          for (let i = 0; i < pieces; i++) {
+            slots.push({ productId: line.productId, intakeValue: each, weightKg: weightEach, source });
+          }
+        }
+      } else if (inv.hasScrap) {
+        // توافق فواتير قديمة مجمّعة على مستوى الفاتورة
+        const pieces = Math.max(1, Math.round(inv.scrapPieces || 0));
+        const each = round2((inv.scrapAmount || 0) / pieces);
+        const weightEach = inv.scrapKg > 0 ? round2(inv.scrapKg / pieces) : null;
+        const source = inv.scrapKind === 'WARRANTY_SWAP' ? 'WARRANTY_SWAP' : 'SALE_SCRAP';
+        const productId = inv.lines[0]?.productId || null;
+        for (let i = 0; i < pieces; i++) {
+          slots.push({ productId, intakeValue: each, weightKg: weightEach, source });
+        }
+      }
+    }
+
     const pending = inv.oldBatteries.filter((b) => b.decision === 'PENDING');
     const sorted = inv.oldBatteries.length - pending.length;
-    const keepPending = Math.max(0, desired - sorted);
+    const keepPending = Math.max(0, slots.length - sorted);
     const extra = pending.slice(keepPending);
     if (extra.length) await prisma.oldBattery.deleteMany({ where: { id: { in: extra.map((b) => b.id) } } });
-    for (const b of pending.slice(0, keepPending)) {
-      await prisma.oldBattery.update({ where: { id: b.id }, data: { intakeValue: each, source, receivedAt: inv.invoiceDate } });
+
+    const keep = pending.slice(0, keepPending);
+    for (let i = 0; i < keep.length; i++) {
+      const slot = slots[i];
+      await prisma.oldBattery.update({
+        where: { id: keep[i].id },
+        data: {
+          productId: slot.productId,
+          intakeValue: slot.intakeValue,
+          weightKg: slot.weightKg,
+          source: slot.source,
+          receivedAt: inv.invoiceDate,
+        },
+      });
     }
-    for (let i = pending.length; i < keepPending; i++) {
+    for (let i = keep.length; i < keepPending; i++) {
+      const slot = slots[i];
       await prisma.oldBattery.create({
         data: {
           number: await sequence.next('old_battery', 'OB'),
-          source,
+          source: slot.source,
           ownership: 'SHOP',
+          productId: slot.productId,
           salesInvoiceId: inv.id,
           customerId: inv.customer.id,
           customerName: inv.customer.name,
           customerPhone: inv.customer.phone,
-          intakeValue: each,
+          intakeValue: slot.intakeValue,
+          weightKg: slot.weightKg,
           receivedAt: inv.invoiceDate,
         },
       });

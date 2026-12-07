@@ -63,13 +63,17 @@ export class SuppliersService {
     email?: string;
     address?: string;
     notes?: string;
+    openingBalance?: number;
     warehouseIds?: string[];
   }) {
-    const { warehouseIds, ...rest } = data;
+    const { warehouseIds, openingBalance, ...rest } = data;
+    const opening = Math.round(Math.max(0, openingBalance || 0) * 100) / 100;
     const unique = [...new Set((warehouseIds || []).map((id) => id.trim()).filter(Boolean))];
     return this.prisma.supplier.create({
       data: {
         ...rest,
+        openingBalance: opening,
+        balance: opening,
         warehouses: unique.length ? { create: unique.map((warehouseId) => ({ warehouseId })) } : undefined,
       },
       include: { warehouses: { include: { warehouse: true } } },
@@ -78,13 +82,26 @@ export class SuppliersService {
 
   async update(id: string, data: Partial<{
     code: string; name: string; phone: string; email: string; address: string; notes: string; isActive: boolean;
+    openingBalance: number;
     warehouseIds: string[];
   }>) {
-    const { warehouseIds, ...rest } = data;
+    const { warehouseIds, openingBalance, ...rest } = data;
     await this.syncWarehouses(id, warehouseIds);
+    const current = await this.prisma.supplier.findUnique({ where: { id }, select: { openingBalance: true, balance: true } });
+    if (!current) throw new NotFoundException('المورد غير موجود');
+    const nextOpening = openingBalance === undefined
+      ? undefined
+      : Math.round(Math.max(0, openingBalance) * 100) / 100;
+    const openingDelta = nextOpening === undefined ? 0 : nextOpening - (current.openingBalance || 0);
     return this.prisma.supplier.update({
       where: { id },
-      data: rest,
+      data: {
+        ...rest,
+        ...(nextOpening === undefined ? {} : {
+          openingBalance: nextOpening,
+          balance: Math.round((current.balance + openingDelta) * 100) / 100,
+        }),
+      },
       include: { warehouses: { include: { warehouse: true } } },
     });
   }
@@ -238,12 +255,29 @@ export class SuppliersService {
       });
     }
     rows.sort((a, b) => a.date.getTime() - b.date.getTime());
-    let running = 0;
-    const statement = rows.map((r) => {
-      running += r.debit - r.credit;
-      return { ...r, balance: Math.round(running * 100) / 100 };
-    });
-    const computed = statement.length ? statement[statement.length - 1].balance : 0;
+    const opening = Math.round((supplier.openingBalance || 0) * 100) / 100;
+    let running = opening;
+    const statement = [
+      ...(opening > 0.009
+        ? [{
+            date: supplier.createdAt,
+            type: 'رصيد افتتاحي',
+            ref: '—',
+            debit: opening,
+            credit: 0,
+            method: null as string | null,
+            note: 'ديون قديمة عليك للمورد',
+            kind: 'opening' as const,
+            id: supplier.id,
+            balance: opening,
+          }]
+        : []),
+      ...rows.map((r) => {
+        running += r.debit - r.credit;
+        return { ...r, balance: Math.round(running * 100) / 100 };
+      }),
+    ];
+    const computed = statement.length ? statement[statement.length - 1].balance : opening;
     if (Math.abs(computed - supplier.balance) > 0.05) {
       await this.prisma.supplier.update({ where: { id }, data: { balance: computed } });
       supplier.balance = computed;

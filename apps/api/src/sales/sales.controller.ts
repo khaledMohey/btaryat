@@ -13,6 +13,12 @@ class LineDto {
   @IsNumber() quantity!: number;
   @IsNumber() unitPrice!: number;
   @IsOptional() @IsNumber() discount?: number;
+  @IsOptional() @IsBoolean() hasScrap?: boolean;
+  @IsOptional() @IsNumber() scrapKg?: number;
+  @IsOptional() @IsNumber() scrapPieces?: number;
+  @IsOptional() @IsNumber() scrapPriceKg?: number;
+  @IsOptional() @IsNumber() scrapAmount?: number;
+  @IsOptional() @IsIn(['SCRAP', 'WARRANTY_SWAP']) scrapKind?: 'SCRAP' | 'WARRANTY_SWAP';
 }
 
 class TenderDto {
