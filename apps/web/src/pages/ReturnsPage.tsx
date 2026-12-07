@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, Eye, PackageOpen, Pencil, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { api, formatDate, formatMoney } from '../lib/api';
 import { useConfirm, useToast } from '../lib/feedback';
@@ -145,16 +145,14 @@ export function ReturnsPage() {
 
   const returnsWarehouse = warehouses.find((w) => w.code === 'RETURNS' || w.name === 'مخزن المرتجعات');
 
-  async function load() {
+  const lookupsReady = useRef(false);
+
+  async function loadList() {
     const params = new URLSearchParams({ page: String(listPage), pageSize: String(pageSize) });
     if (search.trim()) params.set('q', search.trim());
-    const [sr, pr, s, w, p, a] = await Promise.all([
+    const [sr, pr] = await Promise.all([
       api<{ items: SalesReturn[]; total: number; summary: typeof salesSummary }>(`/returns/sales?${params}`),
       api<{ items: PurchaseReturn[]; total: number; summary: typeof purchaseSummary }>(`/returns/purchases?${params}`),
-      api<Party[]>('/suppliers'),
-      api<Party[]>('/warehouses'),
-      api<Product[]>('/products'),
-      api<Account[]>('/cash/accounts'),
     ]);
     setSalesReturns(sr.items);
     setPurchaseReturns(pr.items);
@@ -162,17 +160,35 @@ export function ReturnsPage() {
     setPurchaseTotal(pr.total);
     setSalesSummary(sr.summary);
     setPurchaseSummary(pr.summary);
+  }
+
+  async function loadLookups(force = false) {
+    if (lookupsReady.current && !force) return;
+    const [s, w, p, a] = await Promise.all([
+      api<Party[]>('/suppliers'),
+      api<Party[]>('/warehouses'),
+      api<Product[]>('/products?lite=1'),
+      api<Account[]>('/cash/accounts'),
+    ]);
     setSuppliers(s);
     setWarehouses(w);
     setProducts(p);
     setAccounts(a);
+    lookupsReady.current = true;
+  }
+
+  async function load() {
+    await loadList();
   }
 
   useEffect(() => { setListPage(1); }, [search, pageSize, tab]);
   useEffect(() => {
-    const timer = window.setTimeout(() => { load().catch(() => undefined); }, 200);
+    const timer = window.setTimeout(() => { loadList().catch(() => undefined); }, 200);
     return () => window.clearTimeout(timer);
   }, [listPage, pageSize, search]);
+  useEffect(() => {
+    if (open) loadLookups().catch(() => undefined);
+  }, [open]);
 
   const filteredSales = salesReturns;
   const filteredPurchases = purchaseReturns;

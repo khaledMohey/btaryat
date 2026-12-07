@@ -78,10 +78,30 @@ export class SalesService {
       ];
     }
     const include = {
-      customer: true,
-      warehouse: true,
-      lines: { include: { product: true } },
-      receipts: { orderBy: { receivedAt: 'asc' as const } },
+      customer: { select: { id: true, name: true } },
+      warehouse: { select: { id: true, name: true } },
+      lines: {
+        select: {
+          id: true,
+          productId: true,
+          quantity: true,
+          unitPrice: true,
+          unitCost: true,
+          discount: true,
+          total: true,
+          hasScrap: true,
+          scrapKg: true,
+          scrapPieces: true,
+          scrapPriceKg: true,
+          scrapAmount: true,
+          scrapKind: true,
+          product: { select: { name: true, sku: true } },
+        },
+      },
+      receipts: {
+        orderBy: { receivedAt: 'asc' as const },
+        select: { id: true, number: true, amount: true, paymentMethod: true, receivedAt: true, note: true },
+      },
     };
     if (!page) {
       return this.prisma.salesInvoice.findMany({ where, include, orderBy: { createdAt: 'desc' } });

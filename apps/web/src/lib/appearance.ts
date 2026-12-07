@@ -132,7 +132,18 @@ export function saveAppearance(color: string, fontPx: number) {
   applyAppearance(color, fontPx);
 }
 
+export function applyPerfLite() {
+  if (typeof document === 'undefined' || typeof navigator === 'undefined') return;
+  const cores = navigator.hardwareConcurrency || 8;
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  const saveData = !!connection?.saveData;
+  const slowNet = connection?.effectiveType === 'slow-2g' || connection?.effectiveType === '2g';
+  const weak = cores <= 4 || saveData || slowNet;
+  document.documentElement.classList.toggle('perf-lite', weak);
+}
+
 if (typeof document !== 'undefined') {
   const saved = readAppearance();
   applyAppearance(saved.color, saved.fontPx);
+  applyPerfLite();
 }

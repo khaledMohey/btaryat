@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Plus, Wallet, Banknote, Building2,
 } from 'lucide-react';
@@ -94,23 +94,32 @@ export function CashPage() {
   const [totals, setTotals] = useState({ receipts: 0, payments: 0, movements: 0 });
   const [amounts, setAmounts] = useState({ receipts: 0, payments: 0 });
 
+  const partiesReady = useRef(false);
+
+  async function loadParties(force = false) {
+    if (partiesReady.current && !force) return;
+    const [c, s] = await Promise.all([
+      api<Party[]>('/customers?lite=1'),
+      api<Party[]>('/suppliers'),
+    ]);
+    setCustomers(c);
+    setSuppliers(s);
+    partiesReady.current = true;
+  }
+
   async function load() {
     const params = new URLSearchParams({ page: String(listPage), pageSize: String(pageSize) });
     if (search.trim()) params.set('q', search.trim());
-    const [a, m, t, c, s, r, p] = await Promise.all([
+    const [a, m, t, r, p] = await Promise.all([
       api<Account[]>('/cash/accounts'),
       api<PayMethod[]>('/cash/methods'),
       api<{ items: Tx[]; total: number }>(`/cash/transactions?${params}`),
-      api<Party[]>('/customers'),
-      api<Party[]>('/suppliers'),
       api<{ items: Receipt[]; total: number; amount: number }>(`/cash/receipts?${params}`),
       api<{ items: Payment[]; total: number; amount: number }>(`/cash/payments?${params}`),
     ]);
     setAccounts(a);
     setMethods(m);
     setTxs(t.items);
-    setCustomers(c);
-    setSuppliers(s);
     setReceipts(r.items);
     setPayments(p.items);
     setTotals({ receipts: r.total, payments: p.total, movements: t.total });
@@ -122,6 +131,9 @@ export function CashPage() {
     const timer = window.setTimeout(() => { load().catch(() => undefined); }, 200);
     return () => window.clearTimeout(timer);
   }, [listPage, pageSize, search]);
+  useEffect(() => {
+    if (receiptOpen || paymentOpen) loadParties().catch(() => undefined);
+  }, [receiptOpen, paymentOpen]);
 
   const filteredReceipts = receipts;
   const filteredPayments = payments;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeftRight, Boxes, Coins, Eye, PackageCheck, PackageX, Pencil, Printer, Search, Trash2 } from 'lucide-react';
 import { api, formatDate, formatMoney } from '../lib/api';
@@ -161,6 +161,15 @@ export function StockPage() {
     note: '',
   });
 
+  const productsReady = useRef(false);
+
+  async function loadProducts(force = false) {
+    if (productsReady.current && !force) return;
+    const p = await api<Product[]>('/products?lite=1');
+    setProducts(p);
+    productsReady.current = true;
+  }
+
   async function load() {
     const q = new URLSearchParams();
     if (warehouseId) q.set('warehouseId', warehouseId);
@@ -169,15 +178,13 @@ export function StockPage() {
     mov.set('page', String(movPage));
     mov.set('pageSize', String(movPageSize));
     if (search.trim()) mov.set('search', search.trim());
-    const [val, w, p, movPageResult] = await Promise.all([
+    const [val, w, movPageResult] = await Promise.all([
       api<{ items: StockItem[]; grandTotal: number; totalQty: number }>(`/stock/valuation${qs}`),
       api<Warehouse[]>('/warehouses'),
-      api<Product[]>('/products'),
       api<{ items: Movement[]; total: number }>(`/stock/movements?${mov}`),
     ]);
     setData(val);
     setWarehouses(w);
-    setProducts(p);
     setMovements(movPageResult.items);
     setMovTotal(movPageResult.total);
     if (detail) {
@@ -190,6 +197,9 @@ export function StockPage() {
   useEffect(() => {
     load();
   }, [warehouseId, search, movPage, movPageSize]);
+  useEffect(() => {
+    if (countOpen || transferOpen || locOpen) loadProducts().catch(() => undefined);
+  }, [countOpen, transferOpen, locOpen]);
 
   useEffect(() => {
     if (!detail) {

@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Printer, Eye, ShoppingCart, Receipt, Trash2, Pencil, Scale } from 'lucide-react';
-import { ScrapSalesModal } from '../components/ScrapSalesModal';
 import { loadExcel } from '../lib/excel';
+
+const ScrapSalesModal = lazy(() =>
+  import('../components/ScrapSalesModal').then((m) => ({ default: m.ScrapSalesModal })),
+);
 import { api, formatDate, formatMoney, initialQuery, productImageUrl } from '../lib/api';
 import { DueAmount } from '../components/DueAmount';
 import { AddLineButton, EditorErrors, EditorSection, InvoiceEditor, LineCard, PriceHint, SummaryRow } from '../components/InvoiceEditor';
@@ -239,11 +242,14 @@ export function SalesPage() {
   const [customerPrices, setCustomerPrices] = useState<Record<string, number>>({});
   const [priceHints, setPriceHints] = useState<Record<string, { lastPurchase: number | null; lastCustomer: number | null }>>({});
 
-  async function loadLookups() {
+  const lookupsReady = useRef(false);
+
+  async function loadLookups(force = false) {
+    if (lookupsReady.current && !force) return;
     const [c, w, p, a, m] = await Promise.all([
-      api<Party[]>('/customers'),
+      api<Party[]>('/customers?lite=1'),
       api<Party[]>('/warehouses'),
-      api<Product[]>('/products'),
+      api<Product[]>('/products?lite=1'),
       api<Account[]>('/cash/accounts'),
       api<PayMethodOption[]>('/cash/methods'),
     ]);
@@ -252,6 +258,7 @@ export function SalesPage() {
     setProducts(p);
     setAccounts(a);
     setMethods(m);
+    lookupsReady.current = true;
     api<{ id: string; openingCash: number; account: { name: string } } | null>('/finance/shifts/current')
       .then((row) => setShift(row))
       .catch(() => setShift(null));
@@ -271,8 +278,8 @@ export function SalesPage() {
   const selectedCustomer = customers.find((c) => c.name.trim() === form.customerName.trim());
 
   useEffect(() => {
-    if (!selectedCustomer) {
-      setCustomerPrices({});
+    if (!(open || posOpen) || !selectedCustomer) {
+      if (!selectedCustomer) setCustomerPrices({});
       return;
     }
     api<{ productId: string; price: number }[]>(`/customers/${selectedCustomer.id}/prices`)
@@ -282,12 +289,13 @@ export function SalesPage() {
         setCustomerPrices(map);
       })
       .catch(() => setCustomerPrices({}));
-  }, [selectedCustomer?.id]);
+  }, [selectedCustomer?.id, open, posOpen]);
 
   const hintCustomerName = posOpen ? posForm.customerName : form.customerName;
   const hintCustomer = customers.find((customer) => customer.name.trim() === hintCustomerName.trim());
 
   useEffect(() => {
+    if (!(open || posOpen)) return;
     const params = new URLSearchParams();
     if (hintCustomer) params.set('customerId', hintCustomer.id);
     if (!posOpen && editingId) params.set('excludeInvoiceId', editingId);
@@ -298,7 +306,7 @@ export function SalesPage() {
         setPriceHints(map);
       })
       .catch(() => setPriceHints({}));
-  }, [hintCustomer?.id, editingId, posOpen]);
+  }, [hintCustomer?.id, editingId, posOpen, open]);
 
   function priceFor(product: Product, customerName = form.customerName) {
     if (customerPrices[product.id] && customerName.trim() === form.customerName.trim()) return customerPrices[product.id];
@@ -307,7 +315,9 @@ export function SalesPage() {
     return product.salePrice;
   }
 
-  useEffect(() => { loadLookups().catch(() => undefined); }, []);
+  useEffect(() => {
+    if (open || posOpen || scrapOpen) loadLookups().catch(() => undefined);
+  }, [open, posOpen, scrapOpen]);
   useEffect(() => { setListPage(1); }, [search, status, pageSize]);
   useEffect(() => {
     const timer = window.setTimeout(() => { load().catch(() => undefined); }, 200);
@@ -810,7 +820,11 @@ export function SalesPage() {
         subtitle="نقطة البيع وفواتير العملاء والتحصيل"
         actions={<Button variant="secondary" onClick={() => setScrapOpen(true)}><Scale size={16} /> بيع خردة لمورد</Button>}
       />
-      <ScrapSalesModal open={scrapOpen} onClose={() => setScrapOpen(false)} />
+      {scrapOpen && (
+        <Suspense fallback={null}>
+          <ScrapSalesModal open={scrapOpen} onClose={() => setScrapOpen(false)} />
+        </Suspense>
+      )}
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {([

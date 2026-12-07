@@ -154,9 +154,18 @@ export class ProductsController {
     @Query('pageSize') pageSize?: string,
     @Query('filter') filter?: string,
     @Query('warehouseId') warehouseId?: string,
+    @Query('lite') lite?: string,
   ) {
     const warehouseIds = await userWarehouseIds(this.prisma, req.user);
-    return this.service.findAll({ search, page, pageSize, filter, warehouseId, warehouseIds });
+    return this.service.findAll({
+      search,
+      page,
+      pageSize,
+      filter,
+      warehouseId,
+      warehouseIds,
+      lite: lite === '1' || lite === 'true',
+    });
   }
 
   @Get(':id/image')

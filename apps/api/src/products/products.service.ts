@@ -92,6 +92,7 @@ export class ProductsService {
     filter?: string;
     warehouseId?: string;
     warehouseIds?: string[] | null;
+    lite?: boolean;
   }) {
     const page = readPage(query);
     const searchWhere = query?.search
@@ -109,6 +110,23 @@ export class ProductsService {
     const where = searchWhere && warehouseWhere
       ? { AND: [searchWhere, warehouseWhere] }
       : searchWhere || warehouseWhere;
+    if (query?.lite) {
+      return this.prisma.product.findMany({
+        where: { ...where, isActive: true },
+        select: {
+          id: true,
+          sku: true,
+          name: true,
+          barcode: true,
+          salePrice: true,
+          wholesalePrice: true,
+          costPrice: true,
+          isActive: true,
+          warehouses: { select: { warehouseId: true } },
+        },
+        orderBy: { name: 'asc' },
+      });
+    }
     const include = this.productInclude();
     if (!page && (!query?.filter || query.filter === 'all')) return this.prisma.product.findMany({ where, include, orderBy: { name: 'asc' } });
     const light = await this.prisma.product.findMany({

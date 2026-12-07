@@ -98,7 +98,7 @@ export function DashboardPage() {
   }, [data]);
 
   if (error) return <Card><Empty text="تعذر تحميل لوحة التحكم" hint={error} /></Card>;
-  if (!data || !insight) return <PageSkeleton />;
+  if (!data) return <PageSkeleton />;
 
   const salesGrowth = growth(data.salesMonth?.total, data.salesPrevMonth?.total);
   const purchaseGrowth = growth(data.purchasesMonth?.total, data.purchasesPrevMonth?.total);
@@ -110,20 +110,23 @@ export function DashboardPage() {
   const salesCount = overview?.sales.count ?? data.salesToday.count;
   const purchaseCount = overview?.purchases.count ?? data.purchasesToday.count;
   const periodHint = isToday ? 'اليوم' : sameDay ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)}`;
-  const margin = insight.monthRevenue ? (insight.monthProfit / insight.monthRevenue) * 100 : 0;
-  const avgInvoice = insight.monthCount ? insight.monthRevenue / insight.monthCount : 0;
-  const spark14 = (values: number[]) => values.slice(-14);
+  const monthRevenue = insight?.monthRevenue || 0;
+  const monthProfit = insight?.monthProfit || 0;
+  const monthCount = insight?.monthCount || 0;
+  const margin = monthRevenue ? (monthProfit / monthRevenue) * 100 : 0;
+  const avgInvoice = monthCount ? monthRevenue / monthCount : 0;
+  const spark14 = (values: number[] = []) => values.slice(-14);
 
   const stats = [
-    { label: isToday ? 'مبيعات اليوم' : 'مبيعات الفترة', value: salesTotal, money: true, sub: `${salesCount} فاتورة · ${periodHint}`, icon: ShoppingCart, chip: 'from-brand-500 to-brand-800', spark: spark14(insight.salesSeries), sparkColor: 'text-brand-600', to: '/sales' },
-    { label: isToday ? 'مشتريات اليوم' : 'مشتريات الفترة', value: purchaseTotal, money: true, sub: `${purchaseCount} فاتورة · ${periodHint}`, icon: ShoppingBag, chip: 'from-sky-400 to-sky-700', spark: spark14(insight.purchaseSeries), sparkColor: 'text-sky-500', to: '/purchases' },
+    { label: isToday ? 'مبيعات اليوم' : 'مبيعات الفترة', value: salesTotal, money: true, sub: `${salesCount} فاتورة · ${periodHint}`, icon: ShoppingCart, chip: 'from-brand-500 to-brand-800', spark: spark14(insight?.salesSeries), sparkColor: 'text-brand-600', to: '/sales' },
+    { label: isToday ? 'مشتريات اليوم' : 'مشتريات الفترة', value: purchaseTotal, money: true, sub: `${purchaseCount} فاتورة · ${periodHint}`, icon: ShoppingBag, chip: 'from-sky-400 to-sky-700', spark: spark14(insight?.purchaseSeries), sparkColor: 'text-sky-500', to: '/purchases' },
     finance
       ? { label: 'رصيد طرق الدفع', value: data.cashBalance, money: true, sub: `${data.cashAccounts?.length || 0} طريقة فورية`, icon: Wallet, chip: 'from-amber-400 to-amber-600', spark: [], sparkColor: '', to: '/cash' }
       : { label: 'الأصناف', value: data.productCount ?? 0, money: false, sub: `${data.warehouseCount ?? 0} مخزن`, icon: Boxes, chip: 'from-amber-400 to-amber-600', spark: [], sparkColor: '', to: '/products' },
-    { label: 'العملاء', value: data.customersCount, money: false, sub: `${data.suppliersCount} مورد نشط · فواتير يومية`, icon: Users, chip: 'from-violet-400 to-violet-700', spark: spark14(insight.countSeries), sparkColor: 'text-violet-500', to: '/customers' },
+    { label: 'العملاء', value: data.customersCount, money: false, sub: `${data.suppliersCount} مورد نشط · فواتير يومية`, icon: Users, chip: 'from-violet-400 to-violet-700', spark: spark14(insight?.countSeries), sparkColor: 'text-violet-500', to: '/customers' },
   ];
 
-  const overdue = insight.aging.red.count;
+  const overdue = insight?.aging.red.count || 0;
   const today = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
 
   return (
@@ -161,7 +164,7 @@ export function DashboardPage() {
           </div>
           <div className="rounded-2xl border border-white/10 bg-white/[0.08] p-4 backdrop-blur">
             <div className="flex items-center justify-between text-xs text-brand-100">مجمل الربح هذا الشهر <Banknote size={15} /></div>
-            <div className="mt-2 text-2xl font-black tracking-tight"><CountMoney value={insight.monthProfit} /></div>
+            <div className="mt-2 text-2xl font-black tracking-tight"><CountMoney value={monthProfit} /></div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
               <div className="h-full rounded-full bg-gradient-to-l from-emerald-300 to-sky-300 transition-[width] duration-700" style={{ width: `${Math.min(100, Math.max(0, margin))}%` }} />
             </div>
@@ -170,7 +173,7 @@ export function DashboardPage() {
           <div className="rounded-2xl border border-white/10 bg-white/[0.08] p-4 backdrop-blur">
             <div className="flex items-center justify-between text-xs text-brand-100">متوسط الفاتورة <ShoppingCart size={15} /></div>
             <div className="mt-2 text-2xl font-black tracking-tight"><CountMoney value={avgInvoice} /></div>
-            <div className="mt-1 text-[11px] text-brand-200">{insight.monthCount.toLocaleString('ar-EG')} فاتورة مبيعات هذا الشهر</div>
+            <div className="mt-1 text-[11px] text-brand-200">{monthCount.toLocaleString('ar-EG')} فاتورة مبيعات هذا الشهر</div>
           </div>
         </div>
 
@@ -203,6 +206,10 @@ export function DashboardPage() {
         ))}
       </div>
 
+      {!insight ? (
+        <Card><PageSkeleton /></Card>
+      ) : (
+      <>
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -326,6 +333,8 @@ export function DashboardPage() {
           )}
         </Card>
       </div>
+      </>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         {finance && ((data.cashAccounts?.length || 0) > 0 || (data.payMethods?.some((method) => method.kind === 'CHECK'))) && (

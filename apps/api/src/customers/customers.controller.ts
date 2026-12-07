@@ -54,9 +54,17 @@ export class CustomersController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('balance') balance?: string,
+    @Query('lite') lite?: string,
   ) {
     const warehouseIds = await userWarehouseIds(this.prisma, req.user);
-    return this.service.findAll({ search, page, pageSize, balance, warehouseIds });
+    return this.service.findAll({
+      search,
+      page,
+      pageSize,
+      balance,
+      warehouseIds,
+      lite: lite === '1' || lite === 'true',
+    });
   }
 
   @Get('movements/:kind/:id')

@@ -113,17 +113,21 @@ export function PurchasesPage() {
   const [triedSave, setTriedSave] = useState(false);
   const [priceHints, setPriceHints] = useState<Record<string, { lastSupplier: number | null; lastSale: number | null }>>({});
 
-  async function loadLookups() {
+  const lookupsReady = useRef(false);
+
+  async function loadLookups(force = false) {
+    if (lookupsReady.current && !force) return;
     const [s, w, p, m] = await Promise.all([
       api<Party[]>('/suppliers'),
       api<Party[]>('/warehouses'),
-      api<Product[]>('/products'),
+      api<Product[]>('/products?lite=1'),
       api<PayMethodOption[]>('/cash/methods'),
     ]);
     setSuppliers(s);
     setWarehouses(w);
     setProducts(p);
     setMethods(m);
+    lookupsReady.current = true;
   }
 
   async function load() {
@@ -137,8 +141,11 @@ export function PurchasesPage() {
     setSummary(inv.summary);
   }
 
-  useEffect(() => { loadLookups().catch(() => undefined); }, []);
   useEffect(() => {
+    if (open || scrapListOpen) loadLookups().catch(() => undefined);
+  }, [open, scrapListOpen]);
+  useEffect(() => {
+    if (!open) return;
     const params = new URLSearchParams();
     if (form.supplierId) params.set('supplierId', form.supplierId);
     if (editingId) params.set('excludeInvoiceId', editingId);
@@ -149,7 +156,7 @@ export function PurchasesPage() {
         setPriceHints(map);
       })
       .catch(() => setPriceHints({}));
-  }, [form.supplierId, editingId]);
+  }, [form.supplierId, editingId, open]);
   useEffect(() => { setListPage(1); }, [search, status, pageSize]);
   useEffect(() => {
     const timer = window.setTimeout(() => { load().catch(() => undefined); }, 200);

@@ -63,7 +63,14 @@ export class CustomersService implements OnModuleInit {
     return created;
   }
 
-  async findAll(query?: { search?: string; page?: string; pageSize?: string; balance?: string; warehouseIds?: string[] | null }) {
+  async findAll(query?: {
+    search?: string;
+    page?: string;
+    pageSize?: string;
+    balance?: string;
+    warehouseIds?: string[] | null;
+    lite?: boolean;
+  }) {
     const page = readPage(query);
     const scope = partyWarehouseWhere(query?.warehouseIds || undefined);
     const searchWhere = query?.search
@@ -72,6 +79,20 @@ export class CustomersService implements OnModuleInit {
     const balanceWhere = query?.balance === 'debit' ? { balance: { gt: 0 } } : undefined;
     const parts = [scope, searchWhere, balanceWhere].filter(Boolean) as Prisma.CustomerWhereInput[];
     const where: Prisma.CustomerWhereInput = parts.length > 1 ? { AND: parts } : parts[0] || {};
+    if (query?.lite) {
+      return this.prisma.customer.findMany({
+        where: { ...where, isActive: true },
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          priceList: true,
+          balance: true,
+          isActive: true,
+        },
+        orderBy: { name: 'asc' },
+      });
+    }
     const include = { warehouses: { include: { warehouse: true } } };
     if (!page) {
       return this.prisma.customer.findMany({ where, include, orderBy: { name: 'asc' } });
