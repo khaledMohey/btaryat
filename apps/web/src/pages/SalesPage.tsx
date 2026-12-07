@@ -146,7 +146,7 @@ function CustomerPicker({
     </>
   );
 }
-const num = (v: number | '') => (v === '' ? 0 : v);
+const num = (v: number | '' | undefined | null) => (v === '' || v == null ? 0 : v);
 function lineScrapAmount(line: Line) {
   return line.hasScrap ? Math.max(0, num(line.scrapAmount)) : 0;
 }
